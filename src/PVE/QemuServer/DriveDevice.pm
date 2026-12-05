@@ -137,6 +137,14 @@ sub print_drivedevice_full {
             $has_write_cache = 0;
         }
 
+        # QEMU's scsi-block and scsi-generic have no block size properties and scsi-cd uses them
+        # differently than scsi-hd, so they are only passed for disks
+        if ($device_type eq 'hd') {
+            for my $option (qw(logical_block_size physical_block_size)) {
+                $device .= ",$option=$drive->{$option}" if $drive->{$option};
+            }
+        }
+
     } elsif ($drive->{interface} eq 'ide' || $drive->{interface} eq 'sata') {
         my $maxdev = ($drive->{interface} eq 'sata') ? $PVE::QemuServer::Drive::MAX_SATA_DISKS : 2;
         my $controller = int($drive->{index} / $maxdev);

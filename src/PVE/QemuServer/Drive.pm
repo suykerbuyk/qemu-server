@@ -291,6 +291,28 @@ my %vendor_fmt = (
     },
 );
 
+my %block_size_fmt = (
+    logical_block_size => {
+        type => 'integer',
+        enum => [512, 4096],
+        description => "The logical block size the drive reports to the guest. If unset, QEMU's"
+            . " default of 512 applies. A value above 512 requires 'physical_block_size' to be set"
+            . " as well. Only supported for emulated SCSI disks. Changing this for a disk that"
+            . " already contains data can make the guest unable to read it.",
+        optional => 1,
+    },
+    physical_block_size => {
+        type => 'integer',
+        enum => [512, 4096],
+        description => "The physical block size the drive reports to the guest. If unset, QEMU"
+            . " uses 512, it does not probe host block devices on most platforms. Must not be"
+            . " smaller than 'logical_block_size'. Only supported for emulated SCSI disks."
+            . " Changing this for a disk that already contains data can make the guest misjudge"
+            . " the alignment of its partitions.",
+        optional => 1,
+    },
+);
+
 my %model_fmt = (
     model => {
         type => 'string',
@@ -471,6 +493,7 @@ PVE::JSONSchema::register_standard_option("pve-qm-ide", $idedesc);
 
 my $scsi_fmt = {
     %drivedesc_base,
+    %block_size_fmt,
     %iothread_fmt,
     %product_fmt,
     %queues_fmt,
@@ -614,6 +637,7 @@ use constant TPMSTATE_DISK_SIZE => 4 * 1024 * 1024;
 
 my $alldrive_fmt = {
     %drivedesc_base,
+    %block_size_fmt,
     %iothread_fmt,
     %model_fmt,
     %product_fmt,

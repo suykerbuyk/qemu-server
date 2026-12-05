@@ -1193,6 +1193,39 @@ sub assert_scsi_feature_compatibility {
             });
         }
     }
+
+    if ($drivetype ne 'hd') {
+        for my $option (qw(logical_block_size physical_block_size)) {
+            next if !$drive->{$option};
+            raise_param_exc({
+                $opt => "Setting '$option' is only supported for SCSI disks emulated as "
+                    . "'scsi-hd', not for CD-ROMs or pass-through devices.",
+            });
+        }
+    }
+
+    # QEMU uses 512 for an unset physical block size, it does not probe host block devices on most
+    # platforms, and refuses to start if the logical size is larger
+    if (
+        $drive->{logical_block_size}
+        && $drive->{logical_block_size} > 512
+        && !$drive->{physical_block_size}
+    ) {
+        raise_param_exc({
+            $opt => "'logical_block_size' larger than 512 requires 'physical_block_size' to be "
+                . "set as well.",
+        });
+    }
+
+    if (
+        $drive->{logical_block_size}
+        && $drive->{physical_block_size}
+        && $drive->{logical_block_size} > $drive->{physical_block_size}
+    ) {
+        raise_param_exc({
+            $opt => "'logical_block_size' must not be larger than 'physical_block_size'.",
+        });
+    }
 }
 
 __PACKAGE__->register_method({

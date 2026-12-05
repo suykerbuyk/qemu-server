@@ -5137,6 +5137,14 @@ sub vmconfig_update_disk {
                     || safe_string_ne($drive->{cache}, $old_drive->{cache})
                     || safe_string_ne($drive->{ssd}, $old_drive->{ssd})
                     || safe_string_ne($drive->{vendor}, $old_drive->{vendor})
+                    || safe_string_ne(
+                        $drive->{logical_block_size},
+                        $old_drive->{logical_block_size},
+                    )
+                    || safe_string_ne(
+                        $drive->{physical_block_size},
+                        $old_drive->{physical_block_size},
+                    )
                     || safe_string_ne($drive->{ro}, $old_drive->{ro})
                 ) {
                     die "skip\n";

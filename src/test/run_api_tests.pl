@@ -393,4 +393,118 @@ subtest 'status' => sub {
     $qemu_server_module->unmock('vmstatus');
 };
 
+subtest 'block sizes of SCSI drives' => sub {
+    my $helpers_module = Test::MockModule->new('PVE::QemuServer::Helpers');
+    $helpers_module->mock(kvm_user_version => sub { return '10.1.0'; });
+
+    # same SCSI inquiry results as in QemuServerTest::CommandLineMocks, which is not used here as
+    # it installs a lot of other mocks
+    my $drive_module = Test::MockModule->new('PVE::QemuServer::Drive');
+    $drive_module->mock(
+        path_is_scsi => sub {
+            my ($path) = @_;
+            return { type => 0 } if $path eq '/dev/test-scsi-disk';
+            return { type => 1 } if $path eq '/dev/test-scsi-tape';
+            return undef;
+        },
+    );
+
+    my $conf = { machine => 'pc-i440fx-10.1' };
+
+    # returns the parameter errors for the drive string, if any
+    my $drive_error = sub {
+        my ($drive) = @_;
+
+        eval { PVE::API2::Qemu::assert_scsi_feature_compatibility('scsi0', $conf, {}, $drive); };
+        my $err = $@;
+        die $err if $err && !ref($err);
+
+        return $err ? $err->{errors} : undef;
+    };
+
+    my $only_disks = sub {
+        my ($option) = @_;
+        return {
+            scsi0 =>
+                "Setting '$option' is only supported for SCSI disks emulated as 'scsi-hd', "
+                . "not for CD-ROMs or pass-through devices.",
+        };
+    };
+
+    # disks emulated as scsi-hd, the new disk syntax avoids looking up a storage
+    is($drive_error->('local:1'), undef, 'no block sizes are accepted');
+    is(
+        $drive_error->('local:1,logical_block_size=4096,physical_block_size=4096'),
+        undef,
+        'same logical and physical block size is accepted',
+    );
+    is(
+        $drive_error->('local:1,logical_block_size=512,physical_block_size=4096'),
+        undef,
+        'smaller logical than physical block size is accepted',
+    );
+    is($drive_error->('local:1,physical_block_size=4096'), undef, 'only physical is accepted');
+    is($drive_error->('local:1,logical_block_size=512'), undef, 'only logical 512 is accepted');
+    is_deeply(
+        $drive_error->('local:1,logical_block_size=4096'),
+        {
+            scsi0 =>
+                "'logical_block_size' larger than 512 requires 'physical_block_size' to be "
+                . "set as well.",
+        },
+        'only logical 4096 is refused, as QEMU does not take the physical size from the host',
+    );
+    is_deeply(
+        $drive_error->('local:1,logical_block_size=4096,physical_block_size=512'),
+        { scsi0 => "'logical_block_size' must not be larger than 'physical_block_size'." },
+        'larger logical than physical block size is refused',
+    );
+
+    # CD-ROMs, QEMU supports the properties for scsi-cd, but PVE does not expose them there
+    is($drive_error->('none,media=cdrom'), undef, 'CD-ROM without block sizes is accepted');
+    is_deeply(
+        $drive_error->('none,media=cdrom,logical_block_size=4096'),
+        $only_disks->('logical_block_size'),
+        'CD-ROM with logical block size is refused',
+    );
+    is_deeply(
+        $drive_error->('none,media=cdrom,physical_block_size=4096'),
+        $only_disks->('physical_block_size'),
+        'CD-ROM with physical block size is refused',
+    );
+
+    # pass-through, scsi-block and scsi-generic do not have the properties in QEMU
+    is(
+        $drive_error->('/dev/test-scsi-disk,scsiblock=1'),
+        undef,
+        'scsi-block without block sizes is accepted',
+    );
+    is_deeply(
+        $drive_error->('/dev/test-scsi-disk,scsiblock=1,physical_block_size=4096'),
+        $only_disks->('physical_block_size'),
+        'scsi-block with physical block size is refused',
+    );
+    is_deeply(
+        $drive_error->('/dev/test-scsi-disk,scsiblock=1,logical_block_size=4096'),
+        $only_disks->('logical_block_size'),
+        'scsi-block with logical block size is refused',
+    );
+    is(
+        $drive_error->('/dev/test-scsi-tape'),
+        undef,
+        'scsi-generic without block sizes is accepted',
+    );
+    is_deeply(
+        $drive_error->('/dev/test-scsi-tape,logical_block_size=4096'),
+        $only_disks->('logical_block_size'),
+        'scsi-generic with block size is refused',
+    );
+    # a SCSI disk passed through as scsi-hd, because scsiblock is not set, has the properties
+    is(
+        $drive_error->('/dev/test-scsi-disk,logical_block_size=4096,physical_block_size=4096'),
+        undef,
+        'host SCSI disk emulated as scsi-hd accepts block sizes',
+    );
+};
+
 done_testing();
